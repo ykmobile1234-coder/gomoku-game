@@ -224,21 +224,13 @@
         </div>
 
         <!-- Action Bar -->
-        <div class="w-full max-w-[620px] mx-auto grid grid-cols-3 gap-2">
+        <div class="w-full max-w-[620px] mx-auto grid grid-cols-2 gap-2">
           <button id="btn-undo" type="button"
             class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--secondary)] disabled:opacity-40 disabled:pointer-events-none transition-colors">
             <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
               <path fill-rule="evenodd" d="M7.793 2.232a.75.75 0 01-.025 1.06L3.622 7.25h10.003a5.375 5.375 0 010 10.75H10.75a.75.75 0 010-1.5h2.875a3.875 3.875 0 000-7.75H3.622l4.146 3.957a.75.75 0 01-1.036 1.085l-5.5-5.25a.75.75 0 010-1.085l5.5-5.25a.75.75 0 011.06.025z" clip-rule="evenodd" />
             </svg>
             <span>Undo</span>
-          </button>
-
-          <button id="btn-hint" type="button"
-            class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--secondary)] disabled:opacity-40 disabled:pointer-events-none transition-colors">
-            <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-              <path d="M10 1a6 6 0 00-3.815 10.631C7.237 12.5 8 13.443 8 14.456v.644a.75.75 0 00.572.729 6.016 6.016 0 002.856 0A.75.75 0 0012 15.1v-.644c0-1.013.762-1.957 1.815-2.825A6 6 0 0010 1zM8.863 17.414a.75.75 0 00-.226 1.483 9.066 9.066 0 002.726 0 .75.75 0 00-.226-1.483 7.553 7.553 0 01-2.274 0z" />
-            </svg>
-            <span>Hint</span>
           </button>
 
           <button id="btn-new-game" type="button"
@@ -1202,7 +1194,6 @@
         hoverCell: null,
         kbdCell: { r: 7, c: 7 },
         kbdActive: false,
-        hintMove: null,
         lastAnim: null,      // { key, start }
         quickSettingsOpen: false,
         records: createDefaultRecords()
@@ -1291,7 +1282,6 @@
         labelScoreWhite: document.getElementById('label-score-white'),
         btnResetScore: document.getElementById('btn-reset-score'),
         btnUndo: document.getElementById('btn-undo'),
-        btnHint: document.getElementById('btn-hint'),
         btnNewGame: document.getElementById('btn-new-game'),
         optNumbers: document.getElementById('opt-numbers'),
         optCoords: document.getElementById('opt-coords'),
@@ -1481,7 +1471,6 @@
 
         // Action buttons
         el.btnUndo.disabled = !canUndo();
-        el.btnHint.disabled = state.gameOver || state.isAiThinking;
       }
 
       function scheduleAiTurn() {
@@ -1517,7 +1506,6 @@
 
         state.board[idx] = player;
         state.history.push({ r, c, player });
-        state.hintMove = null;
         state.lastAnim = { key: `${r},${c}`, start: performance.now() };
 
         const winCells = checkWinAt(state.board, r, c, player);
@@ -1567,7 +1555,6 @@
         state.gameOver = false;
         state.winningLine = null;
         state.scoredOutcome = null;
-        state.hintMove = null;
         state.lastAnim = null;
         state.hoverCell = null;
 
@@ -1582,7 +1569,6 @@
       function undoMove() {
         if (!canUndo()) return;
         cancelPendingAi();
-        state.hintMove = null;
         state.lastAnim = null;
 
         // If undoing from a finished game, revert its saved score tally
@@ -1619,15 +1605,6 @@
 
         updateUI();
         drawBoard();
-      }
-
-      function showHint() {
-        if (state.gameOver || state.isAiThinking) return;
-        const move = chooseBestMove(state.board, state.currentPlayer, 'medium');
-        if (move) {
-          state.hintMove = move;
-          startAnimationLoop();
-        }
       }
 
       // =========================================================================
@@ -1828,29 +1805,9 @@
           drawStone(ctx, hx, hy, m.stoneR, state.currentPlayer, 0.42, 1);
         }
 
-        // 5. Hint marker on empty intersection
         let needsMoreFrames = false;
-        if (state.hintMove && !state.gameOver && state.board[state.hintMove.r * SIZE + state.hintMove.c] === EMPTY) {
-          const hx = m.pad + state.hintMove.c * m.cell;
-          const hy = m.pad + state.hintMove.r * m.cell;
-          const pulse = 0.5 + 0.5 * Math.sin(now * 0.006);
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(hx, hy, m.stoneR * (0.72 + pulse * 0.16), 0, Math.PI * 2);
-          ctx.strokeStyle = pal.primary;
-          ctx.lineWidth = 2.4;
-          ctx.stroke();
 
-          ctx.beginPath();
-          ctx.arc(hx, hy, Math.max(3, m.stoneR * 0.22), 0, Math.PI * 2);
-          ctx.fillStyle = pal.primary;
-          ctx.globalAlpha = 0.8;
-          ctx.fill();
-          ctx.restore();
-          needsMoreFrames = true;
-        }
-
-        // 6. Placed stones + settle animation
+        // 5. Placed stones + settle animation
         const lastMove = state.history.length > 0 ? state.history[state.history.length - 1] : null;
         for (let i = 0; i < state.history.length; i++) {
           const mv = state.history[i];
@@ -2200,7 +2157,6 @@
 
       // Action buttons
       el.btnUndo.addEventListener('click', undoMove);
-      el.btnHint.addEventListener('click', showHint);
       el.btnNewGame.addEventListener('click', resetGame);
       el.btnResetScore.addEventListener('click', () => {
         if (state.mode === '1p') {

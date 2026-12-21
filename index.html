@@ -295,10 +295,10 @@
           </div>
         </section>
 
-        <!-- Session Score Card -->
-        <section class="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-2.5" aria-label="Session score">
+        <!-- Saved Score Card -->
+        <section class="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-2.5" aria-label="Saved score">
           <div class="flex items-center justify-between">
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Session Score</h2>
+            <h2 id="score-heading" class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Score · Medium</h2>
             <button id="btn-reset-score" type="button" class="text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">
               Reset
             </button>
@@ -307,8 +307,8 @@
           <div class="grid grid-cols-3 gap-2">
             <div class="p-2.5 rounded-lg bg-[var(--secondary)] border border-[var(--card-border)] text-center space-y-1">
               <div class="inline-flex items-center justify-center gap-1 text-xs text-[var(--muted-foreground)]">
-                <span class="w-2.5 h-2.5 rounded-full stone-dot-black shrink-0" aria-hidden="true"></span>
-                <span id="label-score-black" class="truncate">You</span>
+                <span id="dot-score-left" class="w-2.5 h-2.5 rounded-full stone-dot-black shrink-0" aria-hidden="true"></span>
+                <span id="label-score-black" class="truncate">Wins</span>
               </div>
               <div id="score-black" class="text-lg font-semibold font-mono tabular-nums text-[var(--foreground)]">0</div>
             </div>
@@ -320,8 +320,8 @@
 
             <div class="p-2.5 rounded-lg bg-[var(--secondary)] border border-[var(--card-border)] text-center space-y-1">
               <div class="inline-flex items-center justify-center gap-1 text-xs text-[var(--muted-foreground)]">
-                <span class="w-2.5 h-2.5 rounded-full stone-dot-white shrink-0" aria-hidden="true"></span>
-                <span id="label-score-white" class="truncate">Computer</span>
+                <span id="dot-score-right" class="w-2.5 h-2.5 rounded-full stone-dot-white shrink-0" aria-hidden="true"></span>
+                <span id="label-score-white" class="truncate">Losses</span>
               </div>
               <div id="score-white" class="text-lg font-semibold font-mono tabular-nums text-[var(--foreground)]">0</div>
             </div>
@@ -1080,6 +1080,17 @@
       // Game State & Controller
       // =========================================================================
 
+      const STORAGE_KEY = 'gomoku-stats-v1';
+
+      function createDefaultRecords() {
+        return {
+          easy: { wins: 0, losses: 0, draws: 0 },
+          medium: { wins: 0, losses: 0, draws: 0 },
+          hard: { wins: 0, losses: 0, draws: 0 },
+          local2p: { black: 0, white: 0, draws: 0 }
+        };
+      }
+
       const state = {
         board: new Int8Array(CELLS),
         history: [],
@@ -1089,7 +1100,7 @@
         currentPlayer: BLACK,
         gameOver: false,
         winningLine: null,
-        scoredOutcome: null, // null | 'black' | 'white' | 'draw'
+        scoredOutcome: null, // null | { bucket, field }
         isAiThinking: false,
         gameToken: 0,
         aiTimerId: null,
@@ -1102,12 +1113,64 @@
         hintMove: null,
         lastAnim: null,      // { key, start }
         quickSettingsOpen: false,
-        scores: {
-          black: 0,
-          white: 0,
-          draws: 0
-        }
+        records: createDefaultRecords()
       };
+
+      function loadStorage() {
+        try {
+          if (typeof localStorage === 'undefined') return;
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const saved = JSON.parse(raw);
+          if (!saved || typeof saved !== 'object') return;
+          if (saved.mode === '1p' || saved.mode === '2p') state.mode = saved.mode;
+          if (saved.difficulty === 'easy' || saved.difficulty === 'medium' || saved.difficulty === 'hard') {
+            state.difficulty = saved.difficulty;
+          }
+          if (saved.humanPlayer === BLACK || saved.humanPlayer === WHITE) {
+            state.humanPlayer = saved.humanPlayer;
+          }
+          if (saved.records && typeof saved.records === 'object') {
+            const safeInt = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
+            for (const lvl of ['easy', 'medium', 'hard']) {
+              const r = saved.records[lvl];
+              if (r && typeof r === 'object') {
+                state.records[lvl] = {
+                  wins: safeInt(r.wins),
+                  losses: safeInt(r.losses),
+                  draws: safeInt(r.draws)
+                };
+              }
+            }
+            const p2 = saved.records.local2p;
+            if (p2 && typeof p2 === 'object') {
+              state.records.local2p = {
+                black: safeInt(p2.black),
+                white: safeInt(p2.white),
+                draws: safeInt(p2.draws)
+              };
+            }
+          }
+        } catch {
+          // Ignore storage errors (e.g., private browsing or restricted iframe)
+        }
+      }
+
+      function saveStorage() {
+        try {
+          if (typeof localStorage === 'undefined') return;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            mode: state.mode,
+            difficulty: state.difficulty,
+            humanPlayer: state.humanPlayer,
+            records: state.records
+          }));
+        } catch {
+          // Ignore storage errors
+        }
+      }
+
+      loadStorage();
 
       // DOM elements
       const el = {
@@ -1126,6 +1189,9 @@
         diffHard: document.getElementById('diff-hard'),
         sideBlack: document.getElementById('side-black'),
         sideWhite: document.getElementById('side-white'),
+        scoreHeading: document.getElementById('score-heading'),
+        dotScoreLeft: document.getElementById('dot-score-left'),
+        dotScoreRight: document.getElementById('dot-score-right'),
         scoreBlack: document.getElementById('score-black'),
         scoreWhite: document.getElementById('score-white'),
         scoreDraws: document.getElementById('score-draws'),
@@ -1230,26 +1296,46 @@
         setSegmentedStyle(el.popSideBlack, state.humanPlayer === BLACK);
         setSegmentedStyle(el.popSideWhite, state.humanPlayer === WHITE);
 
+        const diffCap = state.difficulty.charAt(0).toUpperCase() + state.difficulty.slice(1);
+
         // Quick settings chip summary
         if (state.mode === '1p') {
-          const diffCap = state.difficulty.charAt(0).toUpperCase() + state.difficulty.slice(1);
           const colorCap = state.humanPlayer === BLACK ? 'Black' : 'White';
           el.quickSettingsLabel.textContent = `${diffCap} · ${colorCap}`;
         } else {
           el.quickSettingsLabel.textContent = '2P · Options';
         }
 
-        // Score labels & values
+        // Score labels, stone dots, & persisted values
         if (state.mode === '1p') {
-          el.labelScoreBlack.textContent = state.humanPlayer === BLACK ? 'You' : 'Computer';
-          el.labelScoreWhite.textContent = state.humanPlayer === WHITE ? 'You' : 'Computer';
+          const rec = state.records[state.difficulty];
+          if (el.scoreHeading) el.scoreHeading.textContent = `Score · ${diffCap}`;
+          el.labelScoreBlack.textContent = 'Wins';
+          el.labelScoreWhite.textContent = 'Losses';
+          if (el.dotScoreLeft) {
+            el.dotScoreLeft.className = state.humanPlayer === BLACK
+              ? 'w-2.5 h-2.5 rounded-full stone-dot-black shrink-0'
+              : 'w-2.5 h-2.5 rounded-full stone-dot-white shrink-0';
+          }
+          if (el.dotScoreRight) {
+            el.dotScoreRight.className = state.humanPlayer === BLACK
+              ? 'w-2.5 h-2.5 rounded-full stone-dot-white shrink-0'
+              : 'w-2.5 h-2.5 rounded-full stone-dot-black shrink-0';
+          }
+          el.scoreBlack.textContent = String(rec.wins);
+          el.scoreDraws.textContent = String(rec.draws);
+          el.scoreWhite.textContent = String(rec.losses);
         } else {
+          const rec = state.records.local2p;
+          if (el.scoreHeading) el.scoreHeading.textContent = 'Score · 2P Local';
           el.labelScoreBlack.textContent = 'Player 1';
           el.labelScoreWhite.textContent = 'Player 2';
+          if (el.dotScoreLeft) el.dotScoreLeft.className = 'w-2.5 h-2.5 rounded-full stone-dot-black shrink-0';
+          if (el.dotScoreRight) el.dotScoreRight.className = 'w-2.5 h-2.5 rounded-full stone-dot-white shrink-0';
+          el.scoreBlack.textContent = String(rec.black);
+          el.scoreDraws.textContent = String(rec.draws);
+          el.scoreWhite.textContent = String(rec.white);
         }
-        el.scoreBlack.textContent = String(state.scores.black);
-        el.scoreWhite.textContent = String(state.scores.white);
-        el.scoreDraws.textContent = String(state.scores.draws);
 
         // Board option toggles (side panel + quick popover)
         setTogglePillStyle(el.optNumbers, state.showNumbers);
@@ -1346,20 +1432,26 @@
         if (winCells) {
           state.gameOver = true;
           state.winningLine = winCells;
-          if (player === BLACK) {
-            state.scores.black++;
-            state.scoredOutcome = 'black';
+          if (state.mode === '1p') {
+            const bucket = state.difficulty;
+            const field = player === state.humanPlayer ? 'wins' : 'losses';
+            state.records[bucket][field]++;
+            state.scoredOutcome = { bucket, field };
           } else {
-            state.scores.white++;
-            state.scoredOutcome = 'white';
+            const field = player === BLACK ? 'black' : 'white';
+            state.records.local2p[field]++;
+            state.scoredOutcome = { bucket: 'local2p', field };
           }
+          saveStorage();
           playStoneSound();
           playWinChime();
         } else if (state.history.length === CELLS) {
           state.gameOver = true;
           state.winningLine = null;
-          state.scores.draws++;
-          state.scoredOutcome = 'draw';
+          const bucket = state.mode === '1p' ? state.difficulty : 'local2p';
+          state.records[bucket].draws++;
+          state.scoredOutcome = { bucket, field: 'draws' };
+          saveStorage();
           playStoneSound();
         } else {
           state.currentPlayer = 3 - player;
@@ -1401,11 +1493,13 @@
         state.hintMove = null;
         state.lastAnim = null;
 
-        // If undoing from a finished game, revert its session score tally
+        // If undoing from a finished game, revert its saved score tally
         if (state.gameOver && state.scoredOutcome) {
-          if (state.scoredOutcome === 'black' && state.scores.black > 0) state.scores.black--;
-          else if (state.scoredOutcome === 'white' && state.scores.white > 0) state.scores.white--;
-          else if (state.scoredOutcome === 'draw' && state.scores.draws > 0) state.scores.draws--;
+          const { bucket, field } = state.scoredOutcome;
+          if (state.records[bucket] && state.records[bucket][field] > 0) {
+            state.records[bucket][field]--;
+            saveStorage();
+          }
           state.scoredOutcome = null;
         }
         state.gameOver = false;
@@ -1927,6 +2021,7 @@
       function switchMode(newMode) {
         if (state.mode === newMode) return;
         state.mode = newMode;
+        saveStorage();
         closeQuickSettings();
         resetGame();
       }
@@ -1938,6 +2033,7 @@
       // Difficulty buttons (live update without resetting current game)
       function setDifficulty(diff) {
         state.difficulty = diff;
+        saveStorage();
         updateUI();
       }
       el.diffEasy.addEventListener('click', () => setDifficulty('easy'));
@@ -1951,6 +2047,7 @@
       function setHumanSide(side) {
         if (state.humanPlayer === side) return;
         state.humanPlayer = side;
+        saveStorage();
         resetGame();
       }
       el.sideBlack.addEventListener('click', () => setHumanSide(BLACK));
@@ -1963,9 +2060,13 @@
       el.btnHint.addEventListener('click', showHint);
       el.btnNewGame.addEventListener('click', resetGame);
       el.btnResetScore.addEventListener('click', () => {
-        state.scores.black = 0;
-        state.scores.white = 0;
-        state.scores.draws = 0;
+        if (state.mode === '1p') {
+          state.records[state.difficulty] = { wins: 0, losses: 0, draws: 0 };
+        } else {
+          state.records.local2p = { black: 0, white: 0, draws: 0 };
+        }
+        state.scoredOutcome = null;
+        saveStorage();
         updateUI();
       });
 
@@ -2037,6 +2138,9 @@
       // Initialize
       updateUI();
       resizeCanvas();
+      if (state.mode === '1p' && state.humanPlayer === WHITE) {
+        scheduleAiTurn();
+      }
     })();
   </script>
 </body>

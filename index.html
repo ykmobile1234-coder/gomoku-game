@@ -1,0 +1,2043 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gomoku — Five in a Row</title>
+  <meta name="description" content="Interactive 15x15 Gomoku (Five in a Row) board game with 1P vs Computer and 2P Local modes, Undo, Hint, and tactical AI." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23d8ad6a'/%3E%3Ccircle cx='32' cy='32' r='20' fill='%23181a20'/%3E%3Ccircle cx='25' cy='24' r='6' fill='%23525866' opacity='0.75'/%3E%3C/svg%3E" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('gomoku-theme');
+        if (saved === 'light' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches)) {
+          document.documentElement.classList.add('light');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --background: #0f1115;
+      --card: #171a21;
+      --border: #2a2f3a;
+      --card-border: #232833;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #d97706;
+      --primary-foreground: #ffffff;
+      --secondary: #1e232d;
+      --secondary-foreground: #e2e8f0;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --error: #ef4444;
+    }
+    :root.light {
+      --background: #f8f6f1;
+      --card: #ffffff;
+      --border: #e2ddd3;
+      --card-border: #ece8df;
+      --foreground: #1c1917;
+      --muted-foreground: #57534e;
+      --primary: #b45309;
+      --primary-foreground: #ffffff;
+      --secondary: #f1ede5;
+      --secondary-foreground: #292524;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
+    }
+    .goban-canvas {
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .stone-dot-black {
+      background: radial-gradient(circle at 34% 32%, #525660 0%, #1d2026 55%, #090a0d 100%);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+    .stone-dot-white {
+      background: radial-gradient(circle at 34% 32%, #ffffff 0%, #f3efe6 60%, #cfc8ba 100%);
+      border: 1px solid rgba(90, 72, 46, 0.35);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+    }
+    .stone-dot-draw {
+      background-color: var(--muted-foreground);
+      opacity: 0.6;
+    }
+    .seg-btn {
+      color: var(--muted-foreground);
+      background-color: transparent;
+    }
+    .seg-btn:hover {
+      color: var(--foreground);
+    }
+    .seg-btn[aria-pressed="true"] {
+      background-color: var(--primary);
+      color: var(--primary-foreground);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+    }
+    .toggle-pill {
+      background-color: var(--secondary);
+      color: var(--secondary-foreground);
+      border-color: var(--border);
+    }
+    .toggle-pill[aria-pressed="true"] {
+      background-color: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .is-hidden {
+      display: none !important;
+    }
+    .quick-menu {
+      display: none;
+    }
+    .quick-menu.is-open {
+      display: block;
+    }
+    @media (min-width: 1024px) {
+      .quick-menu {
+        display: none !important;
+      }
+    }
+    .chevron-open {
+      transform: rotate(180deg);
+    }
+    button:focus-visible,
+    canvas:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] min-h-screen antialiased">
+  <div class="max-w-[1040px] mx-auto px-3 py-4 sm:px-6 sm:py-6 space-y-4">
+    <!-- Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div class="flex items-baseline gap-2.5 min-w-0">
+        <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--foreground)]">Gomoku</h1>
+        <span class="text-xs text-[var(--muted-foreground)] whitespace-nowrap">Five in a Row · 15×15</span>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <div class="inline-flex p-1 rounded-lg bg-[var(--secondary)] border border-[var(--border)]" role="group" aria-label="Game mode">
+          <button id="mode-1p" type="button" aria-pressed="true" class="seg-btn px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap">
+            1P vs Computer
+          </button>
+          <button id="mode-2p" type="button" aria-pressed="false" class="seg-btn px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap">
+            2P Local
+          </button>
+        </div>
+
+        <button id="btn-theme-toggle" type="button" aria-label="Toggle light or dark theme" title="Toggle theme"
+          class="p-2 rounded-lg bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90 transition-opacity">
+          <span id="theme-toggle-icon" class="block w-4 h-4 leading-none text-center text-xs" aria-hidden="true">☀</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Layout -->
+    <main class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_284px] gap-4 items-start">
+      <!-- Primary Column: Status + Board + Action Bar -->
+      <section class="min-w-0 flex flex-col gap-3" aria-label="Game board">
+        <!-- Status Strip -->
+        <div class="relative w-full max-w-[620px] mx-auto flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[var(--card)] border border-[var(--border)]">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span id="status-stone" class="w-4 h-4 rounded-full shrink-0 stone-dot-black" aria-hidden="true"></span>
+            <span id="status-text" class="text-sm font-medium text-[var(--foreground)] truncate" aria-live="polite">Your Turn (Black)</span>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <span id="move-count" class="text-xs font-mono tabular-nums text-[var(--muted-foreground)]">Move 0</span>
+            <div id="quick-settings-anchor" class="relative lg:hidden">
+              <button id="btn-quick-settings" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="quick-settings-menu"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90 transition-opacity">
+                <span id="quick-settings-label">Medium · Black</span>
+                <svg id="quick-settings-chevron" class="w-3.5 h-3.5 transition-transform" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                  <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+                </svg>
+              </button>
+
+              <!-- Anchored Quick Settings Popover -->
+              <div id="quick-settings-menu" role="dialog" aria-label="Game settings"
+                class="quick-menu absolute right-0 top-full mt-2 z-30 w-64 p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] shadow-xl space-y-3">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Settings</span>
+                  <button id="btn-close-quick-settings" type="button" aria-label="Close settings"
+                    class="w-6 h-6 inline-flex items-center justify-center rounded-md text-sm leading-none text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] transition-colors">
+                    ×
+                  </button>
+                </div>
+
+                <div id="pop-ai-settings" class="space-y-3">
+                  <div class="space-y-1.5">
+                    <span class="block text-xs font-medium text-[var(--muted-foreground)]">Difficulty</span>
+                    <div class="grid grid-cols-3 p-1 rounded-lg bg-[var(--secondary)] border border-[var(--border)] gap-1" role="group" aria-label="Quick computer difficulty">
+                      <button id="pop-diff-easy" type="button" aria-pressed="false" class="seg-btn py-1.5 px-2 rounded-md text-xs font-medium transition-colors">Easy</button>
+                      <button id="pop-diff-medium" type="button" aria-pressed="true" class="seg-btn py-1.5 px-2 rounded-md text-xs font-medium transition-colors">Medium</button>
+                      <button id="pop-diff-hard" type="button" aria-pressed="false" class="seg-btn py-1.5 px-2 rounded-md text-xs font-medium transition-colors">Hard</button>
+                    </div>
+                  </div>
+
+                  <div class="space-y-1.5">
+                    <span class="block text-xs font-medium text-[var(--muted-foreground)]">Play As</span>
+                    <div class="grid grid-cols-2 p-1 rounded-lg bg-[var(--secondary)] border border-[var(--border)] gap-1" role="group" aria-label="Quick play as color">
+                      <button id="pop-side-black" type="button" aria-pressed="true" class="seg-btn inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors">
+                        <span class="w-3 h-3 rounded-full stone-dot-black shrink-0" aria-hidden="true"></span>
+                        <span>Black (1st)</span>
+                      </button>
+                      <button id="pop-side-white" type="button" aria-pressed="false" class="seg-btn inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors">
+                        <span class="w-3 h-3 rounded-full stone-dot-white shrink-0" aria-hidden="true"></span>
+                        <span>White (2nd)</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="space-y-1.5 pt-2 border-t border-[var(--card-border)]">
+                  <span class="block text-xs font-medium text-[var(--muted-foreground)]">Board Options</span>
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <button id="pop-opt-numbers" type="button" aria-pressed="false"
+                      class="toggle-pill py-1.5 px-1.5 rounded-lg text-xs font-medium border transition-colors text-center">
+                      Numbers
+                    </button>
+                    <button id="pop-opt-coords" type="button" aria-pressed="true"
+                      class="toggle-pill py-1.5 px-1.5 rounded-lg text-xs font-medium border transition-colors text-center">
+                      Coords
+                    </button>
+                    <button id="pop-opt-sound" type="button" aria-pressed="true"
+                      class="toggle-pill py-1.5 px-1.5 rounded-lg text-xs font-medium border transition-colors text-center">
+                      Sound
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Goban Canvas Wrapper -->
+        <div id="board-frame" class="w-full max-w-[620px] mx-auto aspect-square relative rounded-xl overflow-hidden border border-[var(--border)] shadow-sm">
+          <canvas id="goban" class="goban-canvas w-full h-full block cursor-pointer select-none" tabindex="0"
+            aria-label="15 by 15 Gomoku board"></canvas>
+        </div>
+
+        <!-- Action Bar -->
+        <div class="w-full max-w-[620px] mx-auto grid grid-cols-3 gap-2">
+          <button id="btn-undo" type="button"
+            class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--secondary)] disabled:opacity-40 disabled:pointer-events-none transition-colors">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M7.793 2.232a.75.75 0 01-.025 1.06L3.622 7.25h10.003a5.375 5.375 0 010 10.75H10.75a.75.75 0 010-1.5h2.875a3.875 3.875 0 000-7.75H3.622l4.146 3.957a.75.75 0 01-1.036 1.085l-5.5-5.25a.75.75 0 010-1.085l5.5-5.25a.75.75 0 011.06.025z" clip-rule="evenodd" />
+            </svg>
+            <span>Undo</span>
+          </button>
+
+          <button id="btn-hint" type="button"
+            class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--secondary)] disabled:opacity-40 disabled:pointer-events-none transition-colors">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path d="M10 1a6 6 0 00-3.815 10.631C7.237 12.5 8 13.443 8 14.456v.644a.75.75 0 00.572.729 6.016 6.016 0 002.856 0A.75.75 0 0012 15.1v-.644c0-1.013.762-1.957 1.815-2.825A6 6 0 0010 1zM8.863 17.414a.75.75 0 00-.226 1.483 9.066 9.066 0 002.726 0 .75.75 0 00-.226-1.483 7.553 7.553 0 01-2.274 0z" />
+            </svg>
+            <span>Hint</span>
+          </button>
+
+          <button id="btn-new-game" type="button"
+            class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition-opacity">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M15.312 11.424a5.5 5.5 0 01-9.201 2.466l-.312-.311h2.433a.75.75 0 000-1.5H3.989a.75.75 0 00-.75.75v4.242a.75.75 0 001.5 0v-2.43l.31.31a7 7 0 0011.712-3.138.75.75 0 00-1.449-.39zm1.23-3.723a.75.75 0 00.219-.53V2.929a.75.75 0 00-1.5 0V5.36l-.31-.31A7 7 0 003.239 8.188a.75.75 0 101.448.389A5.5 5.5 0 0113.89 6.11l.311.31h-2.432a.75.75 0 000 1.5h4.243a.75.75 0 00.53-.219z" clip-rule="evenodd" />
+            </svg>
+            <span>New Game</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Side Panel -->
+      <aside id="side-panel" class="flex flex-col gap-3 w-full max-w-[620px] mx-auto lg:max-w-none">
+        <!-- Game Setup Card -->
+        <section class="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-3.5" aria-label="Game setup">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Game Setup</h2>
+          </div>
+
+          <!-- Mode Selector -->
+          <div class="space-y-1.5">
+            <span class="block text-xs font-medium text-[var(--muted-foreground)]">Mode</span>
+            <div class="grid grid-cols-2 p-1 rounded-lg bg-[var(--secondary)] border border-[var(--border)] gap-1">
+              <button id="setup-mode-1p" type="button" aria-pressed="true" class="seg-btn py-1.5 px-2 rounded-md text-xs font-medium transition-colors">1P vs Computer</button>
+              <button id="setup-mode-2p" type="button" aria-pressed="false" class="seg-btn py-1.5 px-2 rounded-md text-xs font-medium transition-colors">2P Local</button>
+            </div>
+          </div>
+
+          <!-- 1P AI Settings -->
+          <div id="ai-settings" class="space-y-3.5 pt-1 border-t border-[var(--card-border)]">
+            <div class="space-y-1.5">
+              <span class="block text-xs font-medium text-[var(--muted-foreground)]">Difficulty</span>
+              <div class="grid grid-cols-3 p-1 rounded-lg bg-[var(--secondary)] border border-[var(--border)] gap-1" role="group" aria-label="Computer difficulty">
+                <button id="diff-easy" type="button" aria-pressed="false" class="seg-btn py-1.5 px-2 rounded-md text-xs font-medium transition-colors">Easy</button>
+                <button id="diff-medium" type="button" aria-pressed="true" class="seg-btn py-1.5 px-2 rounded-md text-xs font-medium transition-colors">Medium</button>
+                <button id="diff-hard" type="button" aria-pressed="false" class="seg-btn py-1.5 px-2 rounded-md text-xs font-medium transition-colors">Hard</button>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <span class="block text-xs font-medium text-[var(--muted-foreground)]">Play As</span>
+              <div class="grid grid-cols-2 p-1 rounded-lg bg-[var(--secondary)] border border-[var(--border)] gap-1" role="group" aria-label="Play as color">
+                <button id="side-black" type="button" aria-pressed="true" class="seg-btn inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors">
+                  <span class="w-3 h-3 rounded-full stone-dot-black shrink-0" aria-hidden="true"></span>
+                  <span>Black (1st)</span>
+                </button>
+                <button id="side-white" type="button" aria-pressed="false" class="seg-btn inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-xs font-medium transition-colors">
+                  <span class="w-3 h-3 rounded-full stone-dot-white shrink-0" aria-hidden="true"></span>
+                  <span>White (2nd)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Session Score Card -->
+        <section class="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-2.5" aria-label="Session score">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Session Score</h2>
+            <button id="btn-reset-score" type="button" class="text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">
+              Reset
+            </button>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div class="p-2.5 rounded-lg bg-[var(--secondary)] border border-[var(--card-border)] text-center space-y-1">
+              <div class="inline-flex items-center justify-center gap-1 text-xs text-[var(--muted-foreground)]">
+                <span class="w-2.5 h-2.5 rounded-full stone-dot-black shrink-0" aria-hidden="true"></span>
+                <span id="label-score-black" class="truncate">You</span>
+              </div>
+              <div id="score-black" class="text-lg font-semibold font-mono tabular-nums text-[var(--foreground)]">0</div>
+            </div>
+
+            <div class="p-2.5 rounded-lg bg-[var(--secondary)] border border-[var(--card-border)] text-center space-y-1">
+              <div class="text-xs text-[var(--muted-foreground)]">Draws</div>
+              <div id="score-draws" class="text-lg font-semibold font-mono tabular-nums text-[var(--foreground)]">0</div>
+            </div>
+
+            <div class="p-2.5 rounded-lg bg-[var(--secondary)] border border-[var(--card-border)] text-center space-y-1">
+              <div class="inline-flex items-center justify-center gap-1 text-xs text-[var(--muted-foreground)]">
+                <span class="w-2.5 h-2.5 rounded-full stone-dot-white shrink-0" aria-hidden="true"></span>
+                <span id="label-score-white" class="truncate">Computer</span>
+              </div>
+              <div id="score-white" class="text-lg font-semibold font-mono tabular-nums text-[var(--foreground)]">0</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Board Options Card -->
+        <section class="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-2.5" aria-label="Board options">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Board Options</h2>
+          <div class="grid grid-cols-3 gap-2">
+            <button id="opt-numbers" type="button" aria-pressed="false"
+              class="toggle-pill py-2 px-2 rounded-lg text-xs font-medium border transition-colors text-center">
+              Numbers
+            </button>
+            <button id="opt-coords" type="button" aria-pressed="true"
+              class="toggle-pill py-2 px-2 rounded-lg text-xs font-medium border transition-colors text-center">
+              Coords
+            </button>
+            <button id="opt-sound" type="button" aria-pressed="true"
+              class="toggle-pill py-2 px-2 rounded-lg text-xs font-medium border transition-colors text-center">
+              Sound
+            </button>
+          </div>
+        </section>
+
+        <!-- Keyboard Hint -->
+        <p class="hidden lg:block text-xs text-[var(--muted-foreground)] px-1 leading-relaxed">
+          Arrows + Space to place · Z Undo · N New
+        </p>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const SIZE = 15;
+      const CELLS = SIZE * SIZE;
+      const EMPTY = 0;
+      const BLACK = 1;
+      const WHITE = 2;
+      const COL_LABELS = 'ABCDEFGHIJKLMNO';
+      const HOSHI = [
+        [3, 3], [3, 11], [7, 7], [11, 3], [11, 11]
+      ];
+      const DIRS = [
+        [0, 1],
+        [1, 0],
+        [1, 1],
+        [1, -1]
+      ];
+      const ABORT_SEARCH = { abort: true };
+
+      // Precompute all 72 lines of length >= 5 (15 rows + 15 cols + 21 '\' diagonals + 21 '/' diagonals)
+      const LINES = (() => {
+        const lines = [];
+        for (let r = 0; r < SIZE; r++) {
+          const line = [];
+          for (let c = 0; c < SIZE; c++) line.push(r * SIZE + c);
+          lines.push(line);
+        }
+        for (let c = 0; c < SIZE; c++) {
+          const line = [];
+          for (let r = 0; r < SIZE; r++) line.push(r * SIZE + c);
+          lines.push(line);
+        }
+        for (let c = 0; c <= SIZE - 5; c++) {
+          const line = [];
+          for (let r = 0, cc = c; r < SIZE && cc < SIZE; r++, cc++) line.push(r * SIZE + cc);
+          lines.push(line);
+        }
+        for (let r = 1; r <= SIZE - 5; r++) {
+          const line = [];
+          for (let rr = r, c = 0; rr < SIZE && c < SIZE; rr++, c++) line.push(rr * SIZE + c);
+          lines.push(line);
+        }
+        for (let c = 4; c < SIZE; c++) {
+          const line = [];
+          for (let r = 0, cc = c; r < SIZE && cc >= 0; r++, cc--) line.push(r * SIZE + cc);
+          lines.push(line);
+        }
+        for (let r = 1; r <= SIZE - 5; r++) {
+          const line = [];
+          for (let rr = r, c = SIZE - 1; rr < SIZE && c >= 0; rr++, c--) line.push(rr * SIZE + c);
+          lines.push(line);
+        }
+        return lines;
+      })();
+
+      // =========================================================================
+      // Pure Gomoku Rules & AI Engine
+      // =========================================================================
+
+      function checkWinAt(board, r, c, player) {
+        for (let d = 0; d < 4; d++) {
+          const dr = DIRS[d][0];
+          const dc = DIRS[d][1];
+          const cells = [{ r, c }];
+
+          let nr = r - dr;
+          let nc = c - dc;
+          while (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && board[nr * SIZE + nc] === player) {
+            cells.push({ r: nr, c: nc });
+            nr -= dr;
+            nc -= dc;
+          }
+
+          nr = r + dr;
+          nc = c + dc;
+          while (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && board[nr * SIZE + nc] === player) {
+            cells.push({ r: nr, c: nc });
+            nr += dr;
+            nc += dc;
+          }
+
+          if (cells.length >= 5) {
+            cells.sort((a, b) => (a.r - b.r) || (a.c - b.c));
+            return cells;
+          }
+        }
+        return null;
+      }
+
+      // Inspect placing `player` at empty cell `(r, c)` along direction `(dr, dc)`
+      function classifyDirection(board, r, c, player, dr, dc) {
+        const opp = 3 - player;
+        const back = [];
+        for (let k = 1; k <= 4; k++) {
+          const nr = r - dr * k;
+          const nc = c - dc * k;
+          if (nr < 0 || nr >= SIZE || nc < 0 || nc >= SIZE) break;
+          const v = board[nr * SIZE + nc];
+          if (v === opp) break;
+          back.push(v);
+        }
+        const fwd = [];
+        for (let k = 1; k <= 4; k++) {
+          const nr = r + dr * k;
+          const nc = c + dc * k;
+          if (nr < 0 || nr >= SIZE || nc < 0 || nc >= SIZE) break;
+          const v = board[nr * SIZE + nc];
+          if (v === opp) break;
+          fwd.push(v);
+        }
+
+        const L = back.length + 1 + fwd.length;
+        if (L < 5) {
+          return { five: 0, live4: 0, dead4: 0, live3: 0, sleep3: 0, live2: 0, sleep2: 0 };
+        }
+
+        const seg = new Int8Array(L);
+        let p = 0;
+        for (let i = back.length - 1; i >= 0; i--) seg[p++] = back[i];
+        const centerIdx = p;
+        seg[p++] = player;
+        for (let i = 0; i < fwd.length; i++) seg[p++] = fwd[i];
+
+        // Check immediate 5+ consecutive through centerIdx
+        let run = 1;
+        for (let i = centerIdx - 1; i >= 0 && seg[i] === player; i--) run++;
+        for (let i = centerIdx + 1; i < L && seg[i] === player; i++) run++;
+        if (run >= 5) {
+          return { five: 1, live4: 0, dead4: 0, live3: 0, sleep3: 0, live2: 0, sleep2: 0 };
+        }
+
+        // Slide 5-cell windows over opponent-free segment to count distinct winning spots
+        const winSpots = new Set();
+        let maxWinCount = 0;
+        let twoWins = 0;
+        for (let w = 0; w <= L - 5; w++) {
+          let cnt = 0;
+          let emptyPos = -1;
+          for (let k = 0; k < 5; k++) {
+            const val = seg[w + k];
+            if (val === player) cnt++;
+            else emptyPos = w + k;
+          }
+          if (cnt === 4 && emptyPos !== -1) winSpots.add(emptyPos);
+          if (w <= centerIdx && centerIdx < w + 5) {
+            if (cnt > maxWinCount) maxWinCount = cnt;
+            if (cnt === 2) twoWins++;
+          }
+        }
+
+        if (winSpots.size >= 2) {
+          return { five: 0, live4: 1, dead4: 0, live3: 0, sleep3: 0, live2: 0, sleep2: 0 };
+        }
+        if (winSpots.size === 1) {
+          return { five: 0, live4: 0, dead4: 1, live3: 0, sleep3: 0, live2: 0, sleep2: 0 };
+        }
+
+        // Live 3 check: can filling one empty cell inside seg produce >= 2 winSpots?
+        let isLive3 = false;
+        for (let e = 0; e < L; e++) {
+          if (seg[e] !== EMPTY) continue;
+          seg[e] = player;
+          const spotsAfter = new Set();
+          const wStart = Math.max(0, e - 4);
+          const wEnd = Math.min(L - 5, e);
+          for (let w = wStart; w <= wEnd; w++) {
+            let cnt = 0;
+            let emptyPos = -1;
+            for (let k = 0; k < 5; k++) {
+              if (seg[w + k] === player) cnt++;
+              else emptyPos = w + k;
+            }
+            if (cnt === 4 && emptyPos !== -1) spotsAfter.add(emptyPos);
+          }
+          seg[e] = EMPTY;
+          if (spotsAfter.size >= 2) {
+            isLive3 = true;
+            break;
+          }
+        }
+
+        if (isLive3) {
+          return { five: 0, live4: 0, dead4: 0, live3: 1, sleep3: 0, live2: 0, sleep2: 0 };
+        }
+        if (maxWinCount >= 3) {
+          return { five: 0, live4: 0, dead4: 0, live3: 0, sleep3: 1, live2: 0, sleep2: 0 };
+        }
+        if (maxWinCount === 2) {
+          if (twoWins >= 2 && L >= 6) {
+            return { five: 0, live4: 0, dead4: 0, live3: 0, sleep3: 0, live2: 1, sleep2: 0 };
+          }
+          return { five: 0, live4: 0, dead4: 0, live3: 0, sleep3: 0, live2: 0, sleep2: 1 };
+        }
+
+        return { five: 0, live4: 0, dead4: 0, live3: 0, sleep3: 0, live2: 0, sleep2: 0 };
+      }
+
+      function inspectCell(board, r, c, player) {
+        let five = 0;
+        let live4 = 0;
+        let dead4 = 0;
+        let live3 = 0;
+        let sleep3 = 0;
+        let live2 = 0;
+        let sleep2 = 0;
+
+        for (let d = 0; d < 4; d++) {
+          const res = classifyDirection(board, r, c, player, DIRS[d][0], DIRS[d][1]);
+          five += res.five;
+          live4 += res.live4;
+          dead4 += res.dead4;
+          live3 += res.live3;
+          sleep3 += res.sleep3;
+          live2 += res.live2;
+          sleep2 += res.sleep2;
+        }
+
+        let score = 0;
+        if (five >= 1) score = 10000000;
+        else if (live4 >= 1 || dead4 >= 2) score = 1000000;
+        else if (dead4 >= 1 && live3 >= 1) score = 900000;
+        else if (live3 >= 2) score = 300000;
+        else {
+          score += dead4 * 35000;
+          score += live3 * 28000;
+          if (sleep3 >= 2) score += 6000;
+          else score += sleep3 * 2400;
+          if (live2 >= 2) score += 1800;
+          else score += live2 * 650;
+          score += sleep2 * 130;
+        }
+
+        score += Math.max(0, 14 - (Math.abs(r - 7) + Math.abs(c - 7))) * 4;
+
+        return { five, live4, dead4, live3, sleep3, live2, sleep2, score };
+      }
+
+      function scoreCell(board, r, c, player) {
+        return inspectCell(board, r, c, player).score;
+      }
+
+      function evaluateBoard(board, sideToMove) {
+        const stats = [
+          null,
+          { five: 0, live4: 0, dead4: 0, live3: 0, posScore: 0 },
+          { five: 0, live4: 0, dead4: 0, live3: 0, posScore: 0 }
+        ];
+
+        const segBuf = new Int8Array(SIZE);
+
+        for (let li = 0; li < LINES.length; li++) {
+          const line = LINES[li];
+          const len = line.length;
+
+          for (let p = 1; p <= 2; p++) {
+            const opp = 3 - p;
+            const st = stats[p];
+            let i = 0;
+
+            while (i < len) {
+              while (i < len && board[line[i]] === opp) i++;
+              const start = i;
+              let pCountTotal = 0;
+              let maxRun = 0;
+              let curRun = 0;
+
+              while (i < len && board[line[i]] !== opp) {
+                const v = board[line[i]];
+                segBuf[i - start] = v;
+                if (v === p) {
+                  pCountTotal++;
+                  curRun++;
+                  if (curRun > maxRun) maxRun = curRun;
+                } else {
+                  curRun = 0;
+                }
+                i++;
+              }
+
+              const segLen = i - start;
+              if (segLen < 5 || pCountTotal === 0) continue;
+
+              if (maxRun >= 5) {
+                st.five++;
+                continue;
+              }
+
+              const winSpots = new Set();
+              for (let w = 0; w <= segLen - 5; w++) {
+                let cnt = 0;
+                let emptyPos = -1;
+                for (let k = 0; k < 5; k++) {
+                  if (segBuf[w + k] === p) cnt++;
+                  else emptyPos = w + k;
+                }
+                if (cnt === 4 && emptyPos !== -1) {
+                  winSpots.add(emptyPos);
+                } else if (cnt === 3) {
+                  st.posScore += 600;
+                } else if (cnt === 2) {
+                  st.posScore += 90;
+                } else if (cnt === 1) {
+                  st.posScore += 8;
+                }
+              }
+
+              if (winSpots.size >= 2) {
+                st.live4++;
+              } else if (winSpots.size === 1) {
+                st.dead4++;
+              } else if (pCountTotal >= 2) {
+                // Detect live-3 threats cleanly inside segment
+                let lastLive3Pos = -10;
+                for (let e = 0; e < segLen; e++) {
+                  if (segBuf[e] !== EMPTY) continue;
+                  // Skip isolated empty cells that have no stone of p within 3 steps
+                  let near = false;
+                  for (let d = 1; d <= 3; d++) {
+                    if ((e - d >= 0 && segBuf[e - d] === p) || (e + d < segLen && segBuf[e + d] === p)) {
+                      near = true;
+                      break;
+                    }
+                  }
+                  if (!near) continue;
+
+                  segBuf[e] = p;
+                  const spotsAfter = new Set();
+                  const wStart = Math.max(0, e - 4);
+                  const wEnd = Math.min(segLen - 5, e);
+                  for (let w = wStart; w <= wEnd; w++) {
+                    let cnt = 0;
+                    let emptyPos = -1;
+                    for (let k = 0; k < 5; k++) {
+                      if (segBuf[w + k] === p) cnt++;
+                      else emptyPos = w + k;
+                    }
+                    if (cnt === 4 && emptyPos !== -1) spotsAfter.add(emptyPos);
+                  }
+                  segBuf[e] = EMPTY;
+
+                  if (spotsAfter.size >= 2) {
+                    if (e - lastLive3Pos > 4) {
+                      st.live3++;
+                      lastLive3Pos = e;
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        const me = stats[sideToMove];
+        const opp = stats[3 - sideToMove];
+
+        if (me.five > 0) return 100000000;
+        if (opp.five > 0) return -100000000;
+        if (me.live4 > 0 || me.dead4 > 0) return 50000000;
+        if (opp.live4 > 0 || opp.dead4 >= 2) return -40000000;
+
+        let tempo = 0;
+        if (opp.dead4 === 1) {
+          tempo -= 4000000;
+        } else if (me.live3 > 0) {
+          tempo += 10000000;
+        } else if (opp.live3 >= 2) {
+          tempo -= 5000000;
+        } else if (opp.live3 === 1) {
+          tempo -= 800000;
+        }
+
+        // Mild center occupation tiebreaker
+        let centerBias = 0;
+        for (let r = 0; r < SIZE; r++) {
+          for (let c = 0; c < SIZE; c++) {
+            const v = board[r * SIZE + c];
+            if (v === EMPTY) continue;
+            const w = Math.max(0, 14 - (Math.abs(r - 7) + Math.abs(c - 7))) * 2;
+            if (v === sideToMove) centerBias += w;
+            else centerBias -= w;
+          }
+        }
+
+        return tempo + (me.posScore - opp.posScore * 1.04) + centerBias;
+      }
+
+      function getCandidates(board, sideToMove, limit) {
+        let stoneCount = 0;
+        const nearMark = new Uint8Array(CELLS);
+
+        for (let idx = 0; idx < CELLS; idx++) {
+          if (board[idx] === EMPTY) continue;
+          stoneCount++;
+          const r = (idx / SIZE) | 0;
+          const c = idx % SIZE;
+          const r0 = Math.max(0, r - 2);
+          const r1 = Math.min(SIZE - 1, r + 2);
+          const c0 = Math.max(0, c - 2);
+          const c1 = Math.min(SIZE - 1, c + 2);
+          for (let rr = r0; rr <= r1; rr++) {
+            const rowBase = rr * SIZE;
+            for (let cc = c0; cc <= c1; cc++) {
+              nearMark[rowBase + cc] = 1;
+            }
+          }
+        }
+
+        if (stoneCount === 0) {
+          return [{ r: 7, c: 7, keyScore: 1000 }];
+        }
+
+        const opp = 3 - sideToMove;
+        const candidates = [];
+        for (let idx = 0; idx < CELLS; idx++) {
+          if (board[idx] !== EMPTY || !nearMark[idx]) continue;
+          const r = (idx / SIZE) | 0;
+          const c = idx % SIZE;
+          const sMe = scoreCell(board, r, c, sideToMove);
+          const sOpp = scoreCell(board, r, c, opp);
+          candidates.push({
+            r,
+            c,
+            keyScore: sMe * 1.1 + sOpp
+          });
+        }
+
+        candidates.sort((a, b) => b.keyScore - a.keyScore);
+        if (limit && candidates.length > limit) {
+          return candidates.slice(0, limit);
+        }
+        return candidates;
+      }
+
+      function findTacticalShortcut(board, aiPlayer, difficulty) {
+        const opp = 3 - aiPlayer;
+        const all = getCandidates(board, aiPlayer, 64);
+        if (all.length === 0) return null;
+
+        // 1. Immediate 5-in-a-row win (all difficulties)
+        for (let i = 0; i < all.length; i++) {
+          const m = all[i];
+          const idx = m.r * SIZE + m.c;
+          board[idx] = aiPlayer;
+          const won = checkWinAt(board, m.r, m.c, aiPlayer);
+          board[idx] = EMPTY;
+          if (won) return { r: m.r, c: m.c };
+        }
+
+        // 2. Immediate block of opponent 4-in-a-row (all difficulties)
+        for (let i = 0; i < all.length; i++) {
+          const m = all[i];
+          const idx = m.r * SIZE + m.c;
+          board[idx] = opp;
+          const oppWon = checkWinAt(board, m.r, m.c, opp);
+          board[idx] = EMPTY;
+          if (oppWon) return { r: m.r, c: m.c };
+        }
+
+        // 3. (Medium & Hard) Immediate unstoppable attack: Live-4, Double-4, or 4-3 fork
+        if (difficulty !== 'easy') {
+          let bestAttack = null;
+          let bestAttackScore = -1;
+          for (let i = 0; i < all.length; i++) {
+            const m = all[i];
+            const info = inspectCell(board, m.r, m.c, aiPlayer);
+            if (info.live4 >= 1 || info.dead4 >= 2 || (info.dead4 >= 1 && info.live3 >= 1)) {
+              if (info.score > bestAttackScore) {
+                bestAttackScore = info.score;
+                bestAttack = { r: m.r, c: m.c };
+              }
+            }
+          }
+          if (bestAttack) return bestAttack;
+        }
+
+        return null;
+      }
+
+      let searchNodes = 0;
+
+      function negamax(board, depth, alpha, beta, sideToMove, ply, deadline) {
+        if ((++searchNodes & 255) === 0 && deadline !== Infinity && performance.now() > deadline) {
+          throw ABORT_SEARCH;
+        }
+
+        if (depth === 0) {
+          const ev = evaluateBoard(board, sideToMove);
+          if (ev >= 40000000) return ev - ply * 1000;
+          if (ev <= -40000000) return ev + ply * 1000;
+          return ev;
+        }
+
+        const branchLimit = depth >= 3 ? 10 : 8;
+        const candidates = getCandidates(board, sideToMove, branchLimit);
+        if (candidates.length === 0) return 0;
+
+        // Instant win check inside search
+        for (let i = 0; i < candidates.length; i++) {
+          const m = candidates[i];
+          const idx = m.r * SIZE + m.c;
+          board[idx] = sideToMove;
+          const won = checkWinAt(board, m.r, m.c, sideToMove);
+          board[idx] = EMPTY;
+          if (won) return 100000000 - ply * 1000;
+        }
+
+        let best = -Infinity;
+        const opp = 3 - sideToMove;
+
+        for (let i = 0; i < candidates.length; i++) {
+          const m = candidates[i];
+          const idx = m.r * SIZE + m.c;
+          board[idx] = sideToMove;
+          const score = -negamax(board, depth - 1, -beta, -alpha, opp, ply + 1, deadline);
+          board[idx] = EMPTY;
+
+          if (score > best) best = score;
+          if (score > alpha) alpha = score;
+          if (alpha >= beta) break;
+        }
+
+        return best;
+      }
+
+      function searchRoot(board, aiPlayer, depth, rootLimit, priorityMove, deadline) {
+        const candidates = getCandidates(board, aiPlayer, rootLimit);
+        if (candidates.length === 0) return null;
+
+        if (priorityMove) {
+          const idx = candidates.findIndex(m => m.r === priorityMove.r && m.c === priorityMove.c);
+          if (idx > 0) {
+            const [picked] = candidates.splice(idx, 1);
+            candidates.unshift(picked);
+          }
+        }
+
+        let bestMove = { r: candidates[0].r, c: candidates[0].c };
+        let bestScore = -Infinity;
+        let alpha = -Infinity;
+        const beta = Infinity;
+        const opp = 3 - aiPlayer;
+
+        for (let i = 0; i < candidates.length; i++) {
+          const m = candidates[i];
+          const idx = m.r * SIZE + m.c;
+          board[idx] = aiPlayer;
+          const score = -negamax(board, depth - 1, -beta, -alpha, opp, 1, deadline);
+          board[idx] = EMPTY;
+
+          if (score > bestScore) {
+            bestScore = score;
+            bestMove = { r: m.r, c: m.c };
+          }
+          if (score > alpha) alpha = score;
+        }
+
+        return bestMove;
+      }
+
+      function chooseEasyMove(board, aiPlayer) {
+        const top = getCandidates(board, aiPlayer, 5);
+        if (top.length === 0) return null;
+        if (top.length === 1) return { r: top[0].r, c: top[0].c };
+
+        // Weighted random selection favoring higher-ranked candidates while staying natural
+        const weights = top.map((c, idx) => Math.max(1, (c.keyScore + 100) / (idx * 0.75 + 1)));
+        const total = weights.reduce((acc, w) => acc + w, 0);
+        let roll = Math.random() * total;
+        for (let i = 0; i < top.length; i++) {
+          roll -= weights[i];
+          if (roll <= 0) return { r: top[i].r, c: top[i].c };
+        }
+        return { r: top[0].r, c: top[0].c };
+      }
+
+      function chooseBestMove(boardInput, aiPlayer, difficulty) {
+        const board = new Int8Array(boardInput);
+        const shortcut = findTacticalShortcut(board, aiPlayer, difficulty);
+        if (shortcut) return shortcut;
+
+        if (difficulty === 'easy') {
+          return chooseEasyMove(board, aiPlayer);
+        }
+
+        searchNodes = 0;
+
+        if (difficulty === 'medium') {
+          return searchRoot(board, aiPlayer, 2, 10, null, Infinity);
+        }
+
+        // Hard: Iterative deepening depth 2 -> 3 -> 4 with 220ms budget
+        const deadline = performance.now() + 220;
+        let bestMove = searchRoot(board, aiPlayer, 2, 12, null, Infinity);
+
+        for (let depth = 3; depth <= 4; depth++) {
+          if (performance.now() > deadline) break;
+          try {
+            const candidate = searchRoot(board, aiPlayer, depth, 12, bestMove, deadline);
+            if (candidate) bestMove = candidate;
+          } catch (err) {
+            if (err === ABORT_SEARCH) break;
+            throw err;
+          }
+        }
+
+        return bestMove;
+      }
+
+      // Expose read-only engine hooks for automated testing
+      window.__GOMOKU_ENGINE__ = Object.freeze({
+        SIZE,
+        EMPTY,
+        BLACK,
+        WHITE,
+        LINES,
+        checkWinAt,
+        classifyDirection,
+        scoreCell,
+        evaluateBoard,
+        getCandidates,
+        chooseBestMove
+      });
+
+      // =========================================================================
+      // Sound Effects (Web Audio Synthesizer)
+      // =========================================================================
+
+      let audioCtx = null;
+      function getAudioContext() {
+        if (!state.sound) return null;
+        try {
+          if (!audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            audioCtx = new Ctx();
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume().catch(() => {});
+          }
+          return audioCtx;
+        } catch {
+          return null;
+        }
+      }
+
+      function playStoneSound() {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+
+          // Short woody clack oscillator
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(420, now);
+          osc.frequency.exponentialRampToValueAtTime(145, now + 0.045);
+
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.06);
+
+          // Crisp percussive wood transient noise
+          const bufLen = Math.floor(ctx.sampleRate * 0.025);
+          const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < bufLen; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.25));
+          }
+          const noise = ctx.createBufferSource();
+          noise.buffer = buf;
+
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(1450, now);
+          filter.Q.setValueAtTime(2.2, now);
+
+          const nGain = ctx.createGain();
+          nGain.gain.setValueAtTime(0.28, now);
+          nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
+
+          noise.connect(filter);
+          filter.connect(nGain);
+          nGain.connect(ctx.destination);
+          noise.start(now);
+        } catch {
+          // Ignore audio playback errors
+        }
+      }
+
+      function playWinChime() {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+          const notes = [523.25, 659.25, 783.99];
+          notes.forEach((freq, idx) => {
+            const t = now + idx * 0.085;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.001, t);
+            gain.gain.linearRampToValueAtTime(0.14, t + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.36);
+          });
+        } catch {
+          // Ignore audio playback errors
+        }
+      }
+
+      // =========================================================================
+      // Game State & Controller
+      // =========================================================================
+
+      const state = {
+        board: new Int8Array(CELLS),
+        history: [],
+        mode: '1p',          // '1p' | '2p'
+        difficulty: 'medium',// 'easy' | 'medium' | 'hard'
+        humanPlayer: BLACK,  // BLACK | WHITE (only applies in '1p')
+        currentPlayer: BLACK,
+        gameOver: false,
+        winningLine: null,
+        scoredOutcome: null, // null | 'black' | 'white' | 'draw'
+        isAiThinking: false,
+        gameToken: 0,
+        aiTimerId: null,
+        showNumbers: false,
+        showCoords: true,
+        sound: true,
+        hoverCell: null,
+        kbdCell: { r: 7, c: 7 },
+        kbdActive: false,
+        hintMove: null,
+        lastAnim: null,      // { key, start }
+        quickSettingsOpen: false,
+        scores: {
+          black: 0,
+          white: 0,
+          draws: 0
+        }
+      };
+
+      // DOM elements
+      const el = {
+        canvas: document.getElementById('goban'),
+        boardFrame: document.getElementById('board-frame'),
+        statusStone: document.getElementById('status-stone'),
+        statusText: document.getElementById('status-text'),
+        moveCount: document.getElementById('move-count'),
+        mode1p: document.getElementById('mode-1p'),
+        mode2p: document.getElementById('mode-2p'),
+        setupMode1p: document.getElementById('setup-mode-1p'),
+        setupMode2p: document.getElementById('setup-mode-2p'),
+        aiSettings: document.getElementById('ai-settings'),
+        diffEasy: document.getElementById('diff-easy'),
+        diffMedium: document.getElementById('diff-medium'),
+        diffHard: document.getElementById('diff-hard'),
+        sideBlack: document.getElementById('side-black'),
+        sideWhite: document.getElementById('side-white'),
+        scoreBlack: document.getElementById('score-black'),
+        scoreWhite: document.getElementById('score-white'),
+        scoreDraws: document.getElementById('score-draws'),
+        labelScoreBlack: document.getElementById('label-score-black'),
+        labelScoreWhite: document.getElementById('label-score-white'),
+        btnResetScore: document.getElementById('btn-reset-score'),
+        btnUndo: document.getElementById('btn-undo'),
+        btnHint: document.getElementById('btn-hint'),
+        btnNewGame: document.getElementById('btn-new-game'),
+        optNumbers: document.getElementById('opt-numbers'),
+        optCoords: document.getElementById('opt-coords'),
+        optSound: document.getElementById('opt-sound'),
+        quickSettingsAnchor: document.getElementById('quick-settings-anchor'),
+        btnQuickSettings: document.getElementById('btn-quick-settings'),
+        quickSettingsLabel: document.getElementById('quick-settings-label'),
+        quickSettingsChevron: document.getElementById('quick-settings-chevron'),
+        quickSettingsMenu: document.getElementById('quick-settings-menu'),
+        btnCloseQuickSettings: document.getElementById('btn-close-quick-settings'),
+        popAiSettings: document.getElementById('pop-ai-settings'),
+        popDiffEasy: document.getElementById('pop-diff-easy'),
+        popDiffMedium: document.getElementById('pop-diff-medium'),
+        popDiffHard: document.getElementById('pop-diff-hard'),
+        popSideBlack: document.getElementById('pop-side-black'),
+        popSideWhite: document.getElementById('pop-side-white'),
+        popOptNumbers: document.getElementById('pop-opt-numbers'),
+        popOptCoords: document.getElementById('pop-opt-coords'),
+        popOptSound: document.getElementById('pop-opt-sound')
+      };
+
+      function cancelPendingAi() {
+        state.gameToken++;
+        if (state.aiTimerId !== null) {
+          clearTimeout(state.aiTimerId);
+          state.aiTimerId = null;
+        }
+        state.isAiThinking = false;
+      }
+
+      function setSegmentedStyle(btn, active) {
+        if (!btn) return;
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+
+      function setTogglePillStyle(btn, active) {
+        if (!btn) return;
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+
+      function openQuickSettings() {
+        state.quickSettingsOpen = true;
+        el.quickSettingsMenu.classList.add('is-open');
+        el.quickSettingsChevron.classList.add('chevron-open');
+        el.btnQuickSettings.setAttribute('aria-expanded', 'true');
+      }
+
+      function closeQuickSettings() {
+        state.quickSettingsOpen = false;
+        el.quickSettingsMenu.classList.remove('is-open');
+        el.quickSettingsChevron.classList.remove('chevron-open');
+        el.btnQuickSettings.setAttribute('aria-expanded', 'false');
+      }
+
+      function toggleQuickSettings() {
+        if (state.quickSettingsOpen) closeQuickSettings();
+        else openQuickSettings();
+      }
+
+      function canUndo() {
+        if (state.history.length === 0) return false;
+        if (state.mode === '1p' && state.humanPlayer === WHITE && state.history.length <= 1) {
+          return false;
+        }
+        return true;
+      }
+
+      function updateUI() {
+        // Mode buttons
+        setSegmentedStyle(el.mode1p, state.mode === '1p');
+        setSegmentedStyle(el.mode2p, state.mode === '2p');
+        setSegmentedStyle(el.setupMode1p, state.mode === '1p');
+        setSegmentedStyle(el.setupMode2p, state.mode === '2p');
+
+        // 1P settings visibility (side panel + quick popover)
+        if (state.mode === '1p') {
+          el.aiSettings.classList.remove('is-hidden');
+          el.popAiSettings.classList.remove('is-hidden');
+        } else {
+          el.aiSettings.classList.add('is-hidden');
+          el.popAiSettings.classList.add('is-hidden');
+        }
+
+        // Difficulty & Side buttons (side panel + quick popover)
+        setSegmentedStyle(el.diffEasy, state.difficulty === 'easy');
+        setSegmentedStyle(el.diffMedium, state.difficulty === 'medium');
+        setSegmentedStyle(el.diffHard, state.difficulty === 'hard');
+        setSegmentedStyle(el.popDiffEasy, state.difficulty === 'easy');
+        setSegmentedStyle(el.popDiffMedium, state.difficulty === 'medium');
+        setSegmentedStyle(el.popDiffHard, state.difficulty === 'hard');
+
+        setSegmentedStyle(el.sideBlack, state.humanPlayer === BLACK);
+        setSegmentedStyle(el.sideWhite, state.humanPlayer === WHITE);
+        setSegmentedStyle(el.popSideBlack, state.humanPlayer === BLACK);
+        setSegmentedStyle(el.popSideWhite, state.humanPlayer === WHITE);
+
+        // Quick settings chip summary
+        if (state.mode === '1p') {
+          const diffCap = state.difficulty.charAt(0).toUpperCase() + state.difficulty.slice(1);
+          const colorCap = state.humanPlayer === BLACK ? 'Black' : 'White';
+          el.quickSettingsLabel.textContent = `${diffCap} · ${colorCap}`;
+        } else {
+          el.quickSettingsLabel.textContent = '2P · Options';
+        }
+
+        // Score labels & values
+        if (state.mode === '1p') {
+          el.labelScoreBlack.textContent = state.humanPlayer === BLACK ? 'You' : 'Computer';
+          el.labelScoreWhite.textContent = state.humanPlayer === WHITE ? 'You' : 'Computer';
+        } else {
+          el.labelScoreBlack.textContent = 'Player 1';
+          el.labelScoreWhite.textContent = 'Player 2';
+        }
+        el.scoreBlack.textContent = String(state.scores.black);
+        el.scoreWhite.textContent = String(state.scores.white);
+        el.scoreDraws.textContent = String(state.scores.draws);
+
+        // Board option toggles (side panel + quick popover)
+        setTogglePillStyle(el.optNumbers, state.showNumbers);
+        setTogglePillStyle(el.optCoords, state.showCoords);
+        setTogglePillStyle(el.optSound, state.sound);
+        setTogglePillStyle(el.popOptNumbers, state.showNumbers);
+        setTogglePillStyle(el.popOptCoords, state.showCoords);
+        setTogglePillStyle(el.popOptSound, state.sound);
+
+        // Move count
+        el.moveCount.textContent = `Move ${state.history.length}`;
+
+        // Status stone & text
+        let stoneToShow = state.currentPlayer;
+        let text = '';
+        if (state.gameOver) {
+          if (state.winningLine) {
+            const winner = state.history[state.history.length - 1].player;
+            stoneToShow = winner;
+            if (state.mode === '1p') {
+              text = winner === state.humanPlayer
+                ? `You Win! (${winner === BLACK ? 'Black' : 'White'})`
+                : `Computer Wins (${winner === BLACK ? 'Black' : 'White'})`;
+            } else {
+              text = `${winner === BLACK ? 'Black (P1)' : 'White (P2)'} Wins!`;
+            }
+          } else {
+            text = 'Draw — Board Full';
+          }
+        } else if (state.mode === '1p') {
+          if (state.isAiThinking) {
+            stoneToShow = 3 - state.humanPlayer;
+            text = 'Computer Thinking…';
+          } else {
+            stoneToShow = state.humanPlayer;
+            text = `Your Turn (${state.humanPlayer === BLACK ? 'Black' : 'White'})`;
+          }
+        } else {
+          stoneToShow = state.currentPlayer;
+          text = state.currentPlayer === BLACK ? "Black's Turn (P1)" : "White's Turn (P2)";
+        }
+
+        el.statusText.textContent = text;
+        if (state.gameOver && !state.winningLine) {
+          el.statusStone.className = 'w-4 h-4 rounded-full shrink-0 stone-dot-draw';
+        } else {
+          el.statusStone.className = stoneToShow === BLACK
+            ? 'w-4 h-4 rounded-full shrink-0 stone-dot-black'
+            : 'w-4 h-4 rounded-full shrink-0 stone-dot-white';
+        }
+
+        // Action buttons
+        el.btnUndo.disabled = !canUndo();
+        el.btnHint.disabled = state.gameOver || state.isAiThinking;
+      }
+
+      function scheduleAiTurn() {
+        if (state.mode !== '1p' || state.gameOver) return;
+        const aiPlayer = 3 - state.humanPlayer;
+        if (state.currentPlayer !== aiPlayer) return;
+
+        cancelPendingAi();
+        const myToken = state.gameToken;
+        state.isAiThinking = true;
+        updateUI();
+        drawBoard();
+
+        const delay = state.history.length === 0 ? 180 : 140;
+        state.aiTimerId = setTimeout(() => {
+          state.aiTimerId = null;
+          if (myToken !== state.gameToken || state.gameOver) return;
+
+          const move = chooseBestMove(state.board, aiPlayer, state.difficulty);
+          state.isAiThinking = false;
+          if (move && state.board[move.r * SIZE + move.c] === EMPTY) {
+            commitMove(move.r, move.c, aiPlayer);
+          } else {
+            updateUI();
+            drawBoard();
+          }
+        }, delay);
+      }
+
+      function commitMove(r, c, player) {
+        const idx = r * SIZE + c;
+        if (state.gameOver || state.board[idx] !== EMPTY) return false;
+
+        state.board[idx] = player;
+        state.history.push({ r, c, player });
+        state.hintMove = null;
+        state.lastAnim = { key: `${r},${c}`, start: performance.now() };
+
+        const winCells = checkWinAt(state.board, r, c, player);
+        if (winCells) {
+          state.gameOver = true;
+          state.winningLine = winCells;
+          if (player === BLACK) {
+            state.scores.black++;
+            state.scoredOutcome = 'black';
+          } else {
+            state.scores.white++;
+            state.scoredOutcome = 'white';
+          }
+          playStoneSound();
+          playWinChime();
+        } else if (state.history.length === CELLS) {
+          state.gameOver = true;
+          state.winningLine = null;
+          state.scores.draws++;
+          state.scoredOutcome = 'draw';
+          playStoneSound();
+        } else {
+          state.currentPlayer = 3 - player;
+          playStoneSound();
+        }
+
+        updateUI();
+        startAnimationLoop();
+
+        if (!state.gameOver && state.mode === '1p' && state.currentPlayer === (3 - state.humanPlayer)) {
+          scheduleAiTurn();
+        }
+        return true;
+      }
+
+      function resetGame() {
+        cancelPendingAi();
+        state.board.fill(EMPTY);
+        state.history = [];
+        state.currentPlayer = BLACK;
+        state.gameOver = false;
+        state.winningLine = null;
+        state.scoredOutcome = null;
+        state.hintMove = null;
+        state.lastAnim = null;
+        state.hoverCell = null;
+
+        updateUI();
+        drawBoard();
+
+        if (state.mode === '1p' && state.humanPlayer === WHITE) {
+          scheduleAiTurn();
+        }
+      }
+
+      function undoMove() {
+        if (!canUndo()) return;
+        cancelPendingAi();
+        state.hintMove = null;
+        state.lastAnim = null;
+
+        // If undoing from a finished game, revert its session score tally
+        if (state.gameOver && state.scoredOutcome) {
+          if (state.scoredOutcome === 'black' && state.scores.black > 0) state.scores.black--;
+          else if (state.scoredOutcome === 'white' && state.scores.white > 0) state.scores.white--;
+          else if (state.scoredOutcome === 'draw' && state.scores.draws > 0) state.scores.draws--;
+          state.scoredOutcome = null;
+        }
+        state.gameOver = false;
+        state.winningLine = null;
+
+        let pops = 1;
+        if (state.mode === '1p') {
+          const last = state.history[state.history.length - 1];
+          // If AI played last (either mid-game or AI just won), pop AI + human move
+          if (last.player !== state.humanPlayer && state.history.length >= 2) {
+            pops = 2;
+          }
+        }
+
+        for (let i = 0; i < pops && state.history.length > 0; i++) {
+          const popped = state.history.pop();
+          state.board[popped.r * SIZE + popped.c] = EMPTY;
+        }
+
+        if (state.history.length === 0) {
+          state.currentPlayer = BLACK;
+        } else {
+          state.currentPlayer = 3 - state.history[state.history.length - 1].player;
+        }
+
+        updateUI();
+        drawBoard();
+      }
+
+      function showHint() {
+        if (state.gameOver || state.isAiThinking) return;
+        const move = chooseBestMove(state.board, state.currentPlayer, 'medium');
+        if (move) {
+          state.hintMove = move;
+          startAnimationLoop();
+        }
+      }
+
+      // =========================================================================
+      // Tactile Kaya Wood Canvas Renderer & Live Theme Sync
+      // =========================================================================
+
+      let canvasWidth = 0;
+      let canvasHeight = 0;
+      let animRafId = null;
+
+      function getBoardMetrics() {
+        const size = canvasWidth;
+        const pad = state.showCoords
+          ? Math.max(26, size * 0.072)
+          : Math.max(18, size * 0.052);
+        const gridSpan = size - pad * 2;
+        const cell = gridSpan / (SIZE - 1);
+        const stoneR = cell * 0.44;
+        return { size, pad, gridSpan, cell, stoneR };
+      }
+
+      function getThemePalette() {
+        const isLight = document.documentElement.classList.contains('light');
+        const cs = getComputedStyle(document.documentElement);
+        const primary = cs.getPropertyValue('--primary').trim() || '#2563eb';
+        const success = cs.getPropertyValue('--success').trim() || '#16a34a';
+        const warning = cs.getPropertyValue('--warning').trim() || '#d97706';
+        return {
+          isLight,
+          primary,
+          success,
+          warning,
+          woodCenter: isLight ? '#ebd09a' : '#cfa666',
+          woodEdge: isLight ? '#d3a966' : '#b28544',
+          grainColor: isLight ? 'rgba(130, 82, 26, 0.055)' : 'rgba(65, 36, 8, 0.08)',
+          bevelStroke: isLight ? 'rgba(110, 68, 22, 0.25)' : 'rgba(255, 226, 175, 0.16)',
+          gridInk: isLight ? 'rgba(42, 26, 10, 0.78)' : 'rgba(28, 16, 6, 0.86)',
+          coordInk: isLight ? 'rgba(54, 34, 14, 0.82)' : 'rgba(32, 18, 6, 0.90)'
+        };
+      }
+
+      function drawStone(ctx, cx, cy, r, player, alpha = 1, scale = 1) {
+        if (r <= 1) return;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(cx, cy);
+        if (scale !== 1) ctx.scale(scale, scale);
+
+        // Soft drop shadow
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(r * 0.12, r * 0.16, r * 0.98, 0, Math.PI * 2);
+        ctx.fillStyle = player === BLACK ? 'rgba(0, 0, 0, 0.36)' : 'rgba(0, 0, 0, 0.27)';
+        ctx.fill();
+        ctx.restore();
+
+        // Stone body
+        const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.32, r * 0.08, 0, 0, r);
+        if (player === BLACK) {
+          grad.addColorStop(0, '#535863');
+          grad.addColorStop(0.32, '#22252b');
+          grad.addColorStop(0.82, '#0f1014');
+          grad.addColorStop(1, '#07080a');
+        } else {
+          grad.addColorStop(0, '#ffffff');
+          grad.addColorStop(0.45, '#f6f3ec');
+          grad.addColorStop(0.88, '#ddd7cb');
+          grad.addColorStop(1, '#c8c0b1');
+        }
+
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        if (player === WHITE) {
+          ctx.lineWidth = 0.9;
+          ctx.strokeStyle = 'rgba(85, 68, 42, 0.32)';
+          ctx.stroke();
+        } else {
+          ctx.lineWidth = 0.7;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      function drawBoard() {
+        if (!canvasWidth || !canvasHeight) return;
+        const ctx = el.canvas.getContext('2d');
+        if (!ctx) return;
+
+        const m = getBoardMetrics();
+        const pal = getThemePalette();
+        const now = performance.now();
+
+        ctx.clearRect(0, 0, m.size, m.size);
+
+        // 1. Kaya wood surface with radial warmth
+        const bgGrad = ctx.createRadialGradient(
+          m.size * 0.45, m.size * 0.42, m.size * 0.08,
+          m.size * 0.5, m.size * 0.5, m.size * 0.78
+        );
+        bgGrad.addColorStop(0, pal.woodCenter);
+        bgGrad.addColorStop(1, pal.woodEdge);
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, m.size, m.size);
+
+        // Deterministic subtle wood grain
+        ctx.save();
+        ctx.strokeStyle = pal.grainColor;
+        ctx.lineWidth = 1.2;
+        const grainStep = Math.max(8, m.size / 42);
+        for (let y = 0; y < m.size; y += grainStep) {
+          ctx.beginPath();
+          const phase = y * 0.04;
+          for (let x = 0; x <= m.size; x += 24) {
+            const dy = Math.sin(x * 0.015 + phase) * 2.1 + Math.cos(x * 0.007 - phase) * 1.1;
+            if (x === 0) ctx.moveTo(x, y + dy);
+            else ctx.lineTo(x, y + dy);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Inner bevel rim
+        ctx.strokeStyle = pal.bevelStroke;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(1, 1, m.size - 2, m.size - 2);
+
+        // 2. Grid lines (pixel-snapped)
+        ctx.save();
+        ctx.strokeStyle = pal.gridInk;
+        const start = m.pad;
+        const end = m.pad + m.gridSpan;
+
+        for (let i = 0; i < SIZE; i++) {
+          const pos = Math.round(m.pad + i * m.cell) + 0.5;
+          ctx.lineWidth = (i === 0 || i === SIZE - 1) ? 1.5 : 1;
+
+          ctx.beginPath();
+          ctx.moveTo(start, pos);
+          ctx.lineTo(end, pos);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(pos, start);
+          ctx.lineTo(pos, end);
+          ctx.stroke();
+        }
+
+        // Hoshi star points
+        const hoshiR = Math.max(2.6, m.cell * 0.105);
+        ctx.fillStyle = pal.gridInk;
+        for (let i = 0; i < HOSHI.length; i++) {
+          const hr = HOSHI[i][0];
+          const hc = HOSHI[i][1];
+          const hx = Math.round(m.pad + hc * m.cell) + 0.5;
+          const hy = Math.round(m.pad + hr * m.cell) + 0.5;
+          ctx.beginPath();
+          ctx.arc(hx, hy, hoshiR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // 3. Coordinates (minimum 12px font)
+        if (state.showCoords) {
+          ctx.save();
+          ctx.fillStyle = pal.coordInk;
+          ctx.font = '600 12px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          const bottomY = m.size - Math.max(10, (m.pad - m.stoneR) * 0.48);
+          for (let c = 0; c < SIZE; c++) {
+            const x = m.pad + c * m.cell;
+            ctx.fillText(COL_LABELS[c], x, bottomY);
+          }
+
+          const leftX = Math.max(11, (m.pad - m.stoneR) * 0.48);
+          for (let r = 0; r < SIZE; r++) {
+            const y = m.pad + r * m.cell;
+            ctx.fillText(String(SIZE - r), leftX, y);
+          }
+          ctx.restore();
+        }
+
+        // 4. Hover ghost stone (desktop pointer only)
+        if (
+          !state.gameOver &&
+          !state.isAiThinking &&
+          state.hoverCell &&
+          state.board[state.hoverCell.r * SIZE + state.hoverCell.c] === EMPTY
+        ) {
+          const hx = m.pad + state.hoverCell.c * m.cell;
+          const hy = m.pad + state.hoverCell.r * m.cell;
+          drawStone(ctx, hx, hy, m.stoneR, state.currentPlayer, 0.42, 1);
+        }
+
+        // 5. Hint marker on empty intersection
+        let needsMoreFrames = false;
+        if (state.hintMove && !state.gameOver && state.board[state.hintMove.r * SIZE + state.hintMove.c] === EMPTY) {
+          const hx = m.pad + state.hintMove.c * m.cell;
+          const hy = m.pad + state.hintMove.r * m.cell;
+          const pulse = 0.5 + 0.5 * Math.sin(now * 0.006);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(hx, hy, m.stoneR * (0.72 + pulse * 0.16), 0, Math.PI * 2);
+          ctx.strokeStyle = pal.primary;
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(hx, hy, Math.max(3, m.stoneR * 0.22), 0, Math.PI * 2);
+          ctx.fillStyle = pal.primary;
+          ctx.globalAlpha = 0.8;
+          ctx.fill();
+          ctx.restore();
+          needsMoreFrames = true;
+        }
+
+        // 6. Placed stones + settle animation
+        const lastMove = state.history.length > 0 ? state.history[state.history.length - 1] : null;
+        for (let i = 0; i < state.history.length; i++) {
+          const mv = state.history[i];
+          const sx = m.pad + mv.c * m.cell;
+          const sy = m.pad + mv.r * m.cell;
+          let scale = 1;
+          let alpha = 1;
+
+          if (state.lastAnim && state.lastAnim.key === `${mv.r},${mv.c}`) {
+            const elapsed = now - state.lastAnim.start;
+            if (elapsed < 120) {
+              const t = Math.max(0, elapsed / 120);
+              const ease = 1 - Math.pow(1 - t, 3);
+              scale = 0.8 + 0.2 * ease;
+              alpha = 0.65 + 0.35 * ease;
+              needsMoreFrames = true;
+            } else {
+              state.lastAnim = null;
+            }
+          }
+
+          drawStone(ctx, sx, sy, m.stoneR, mv.player, alpha, scale);
+        }
+
+        // 7. Move numbers / Last-move marker
+        if (state.showNumbers) {
+          ctx.save();
+          const fontPx = Math.max(12, Math.round(m.stoneR * 0.72));
+          ctx.font = `600 ${fontPx}px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          for (let i = 0; i < state.history.length; i++) {
+            const mv = state.history[i];
+            const sx = m.pad + mv.c * m.cell;
+            const sy = m.pad + mv.r * m.cell;
+            const numStr = String(i + 1);
+            const isLast = lastMove && lastMove.r === mv.r && lastMove.c === mv.c;
+
+            ctx.fillStyle = mv.player === BLACK ? '#f8fafc' : '#111827';
+            const maxTextW = m.stoneR * 1.55;
+            const measured = ctx.measureText(numStr).width;
+            if (measured > maxTextW) {
+              ctx.save();
+              ctx.translate(sx, sy + 0.5);
+              ctx.scale(maxTextW / measured, maxTextW / measured);
+              ctx.fillText(numStr, 0, 0);
+              ctx.restore();
+            } else {
+              ctx.fillText(numStr, sx, sy + 0.5);
+            }
+
+            if (isLast && !state.winningLine) {
+              ctx.beginPath();
+              ctx.arc(sx, sy, m.stoneR * 0.88, 0, Math.PI * 2);
+              ctx.lineWidth = 2;
+              ctx.strokeStyle = '#ef4444';
+              ctx.stroke();
+            }
+          }
+          ctx.restore();
+        } else if (lastMove && !state.winningLine) {
+          const lx = m.pad + lastMove.c * m.cell;
+          const ly = m.pad + lastMove.r * m.cell;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(lx, ly, Math.max(2.6, m.stoneR * 0.22), 0, Math.PI * 2);
+          ctx.fillStyle = lastMove.player === BLACK ? '#fb7185' : '#e11d48';
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 8. Winning sequence highlight
+        if (state.winningLine && state.winningLine.length >= 5) {
+          const first = state.winningLine[0];
+          const last = state.winningLine[state.winningLine.length - 1];
+          const x1 = m.pad + first.c * m.cell;
+          const y1 = m.pad + first.r * m.cell;
+          const x2 = m.pad + last.c * m.cell;
+          const y2 = m.pad + last.r * m.cell;
+
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.55)';
+          ctx.lineWidth = Math.max(5, m.stoneR * 0.42);
+          ctx.stroke();
+
+          for (let i = 0; i < state.winningLine.length; i++) {
+            const wc = state.winningLine[i];
+            const wx = m.pad + wc.c * m.cell;
+            const wy = m.pad + wc.r * m.cell;
+            ctx.beginPath();
+            ctx.arc(wx, wy, m.stoneR * 0.92, 0, Math.PI * 2);
+            ctx.strokeStyle = '#ef4444';
+            ctx.lineWidth = 2.4;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // 9. Keyboard navigation cursor reticle
+        if (state.kbdActive && state.kbdCell && !state.gameOver) {
+          const kx = m.pad + state.kbdCell.c * m.cell;
+          const ky = m.pad + state.kbdCell.r * m.cell;
+          const rad = m.stoneR * 0.95;
+          ctx.save();
+          ctx.strokeStyle = pal.primary;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 3]);
+          ctx.strokeRect(kx - rad, ky - rad, rad * 2, rad * 2);
+          ctx.restore();
+        }
+
+        if (needsMoreFrames) {
+          animRafId = requestAnimationFrame(drawBoard);
+        } else {
+          animRafId = null;
+        }
+      }
+
+      function startAnimationLoop() {
+        if (animRafId !== null) cancelAnimationFrame(animRafId);
+        animRafId = requestAnimationFrame(drawBoard);
+      }
+
+      function resizeCanvas() {
+        const rect = el.boardFrame.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        canvasWidth = rect.width;
+        canvasHeight = rect.height;
+        el.canvas.width = Math.round(rect.width * dpr);
+        el.canvas.height = Math.round(rect.height * dpr);
+        const ctx = el.canvas.getContext('2d');
+        if (ctx) {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        drawBoard();
+      }
+
+      function pointerToCell(clientX, clientY) {
+        const rect = el.canvas.getBoundingClientRect();
+        if (!rect.width) return null;
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+        const m = getBoardMetrics();
+
+        const c = Math.round((x - m.pad) / m.cell);
+        const r = Math.round((y - m.pad) / m.cell);
+        if (r < 0 || r >= SIZE || c < 0 || c >= SIZE) return null;
+
+        const ix = m.pad + c * m.cell;
+        const iy = m.pad + r * m.cell;
+        const dist = Math.hypot(x - ix, y - iy);
+        if (dist > m.cell * 0.48) return null;
+        return { r, c };
+      }
+
+      // =========================================================================
+      // Event Bindings
+      // =========================================================================
+
+      function handleHumanMoveAt(r, c) {
+        if (state.gameOver || state.isAiThinking) return;
+        if (state.mode === '1p' && state.currentPlayer !== state.humanPlayer) return;
+        if (state.board[r * SIZE + c] !== EMPTY) return;
+        state.kbdCell = { r, c };
+        commitMove(r, c, state.currentPlayer);
+      }
+
+      el.canvas.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'touch') {
+          if (state.hoverCell) {
+            state.hoverCell = null;
+            drawBoard();
+          }
+          return;
+        }
+        const cell = pointerToCell(e.clientX, e.clientY);
+        const prev = state.hoverCell;
+        if ((cell && !prev) || (!cell && prev) || (cell && prev && (cell.r !== prev.r || cell.c !== prev.c))) {
+          state.hoverCell = cell;
+          drawBoard();
+        }
+      });
+
+      el.canvas.addEventListener('pointerleave', () => {
+        if (state.hoverCell) {
+          state.hoverCell = null;
+          drawBoard();
+        }
+      });
+
+      el.canvas.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        if (state.quickSettingsOpen) {
+          closeQuickSettings();
+          return;
+        }
+        state.kbdActive = false;
+        const cell = pointerToCell(e.clientX, e.clientY);
+        if (cell) {
+          handleHumanMoveAt(cell.r, cell.c);
+        }
+      });
+
+      // Keyboard controls
+      document.addEventListener('keydown', (e) => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+
+        if (e.key === 'Escape' && state.quickSettingsOpen) {
+          e.preventDefault();
+          closeQuickSettings();
+          return;
+        }
+
+        if (e.key === 'z' || e.key === 'Z') {
+          e.preventDefault();
+          undoMove();
+          return;
+        }
+        if (e.key === 'n' || e.key === 'N') {
+          e.preventDefault();
+          resetGame();
+          return;
+        }
+
+        let dr = 0;
+        let dc = 0;
+        if (e.key === 'ArrowUp') dr = -1;
+        else if (e.key === 'ArrowDown') dr = 1;
+        else if (e.key === 'ArrowLeft') dc = -1;
+        else if (e.key === 'ArrowRight') dc = 1;
+
+        if (dr !== 0 || dc !== 0) {
+          e.preventDefault();
+          state.kbdActive = true;
+          state.kbdCell = {
+            r: Math.max(0, Math.min(SIZE - 1, state.kbdCell.r + dr)),
+            c: Math.max(0, Math.min(SIZE - 1, state.kbdCell.c + dc))
+          };
+          if (document.activeElement !== el.canvas && typeof el.canvas.focus === 'function') {
+            el.canvas.focus({ preventScroll: true });
+          }
+          drawBoard();
+          return;
+        }
+
+        if ((e.key === ' ' || e.key === 'Enter') && document.activeElement === el.canvas) {
+          e.preventDefault();
+          state.kbdActive = true;
+          handleHumanMoveAt(state.kbdCell.r, state.kbdCell.c);
+        }
+      });
+
+      // Mode switchers (Header + Setup Card synced)
+      function switchMode(newMode) {
+        if (state.mode === newMode) return;
+        state.mode = newMode;
+        closeQuickSettings();
+        resetGame();
+      }
+      el.mode1p.addEventListener('click', () => switchMode('1p'));
+      el.mode2p.addEventListener('click', () => switchMode('2p'));
+      el.setupMode1p.addEventListener('click', () => switchMode('1p'));
+      el.setupMode2p.addEventListener('click', () => switchMode('2p'));
+
+      // Difficulty buttons (live update without resetting current game)
+      function setDifficulty(diff) {
+        state.difficulty = diff;
+        updateUI();
+      }
+      el.diffEasy.addEventListener('click', () => setDifficulty('easy'));
+      el.diffMedium.addEventListener('click', () => setDifficulty('medium'));
+      el.diffHard.addEventListener('click', () => setDifficulty('hard'));
+      el.popDiffEasy.addEventListener('click', () => setDifficulty('easy'));
+      el.popDiffMedium.addEventListener('click', () => setDifficulty('medium'));
+      el.popDiffHard.addEventListener('click', () => setDifficulty('hard'));
+
+      // Side selector (starts fresh game)
+      function setHumanSide(side) {
+        if (state.humanPlayer === side) return;
+        state.humanPlayer = side;
+        resetGame();
+      }
+      el.sideBlack.addEventListener('click', () => setHumanSide(BLACK));
+      el.sideWhite.addEventListener('click', () => setHumanSide(WHITE));
+      el.popSideBlack.addEventListener('click', () => setHumanSide(BLACK));
+      el.popSideWhite.addEventListener('click', () => setHumanSide(WHITE));
+
+      // Action buttons
+      el.btnUndo.addEventListener('click', undoMove);
+      el.btnHint.addEventListener('click', showHint);
+      el.btnNewGame.addEventListener('click', resetGame);
+      el.btnResetScore.addEventListener('click', () => {
+        state.scores.black = 0;
+        state.scores.white = 0;
+        state.scores.draws = 0;
+        updateUI();
+      });
+
+      // Board Options toggles
+      function toggleNumbers() {
+        state.showNumbers = !state.showNumbers;
+        updateUI();
+        drawBoard();
+      }
+      function toggleCoords() {
+        state.showCoords = !state.showCoords;
+        updateUI();
+        drawBoard();
+      }
+      function toggleSound() {
+        state.sound = !state.sound;
+        updateUI();
+      }
+      el.optNumbers.addEventListener('click', toggleNumbers);
+      el.optCoords.addEventListener('click', toggleCoords);
+      el.optSound.addEventListener('click', toggleSound);
+      el.popOptNumbers.addEventListener('click', toggleNumbers);
+      el.popOptCoords.addEventListener('click', toggleCoords);
+      el.popOptSound.addEventListener('click', toggleSound);
+
+      // Anchored Quick Settings Popover
+      el.btnQuickSettings.addEventListener('click', (e) => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        toggleQuickSettings();
+      });
+      el.btnCloseQuickSettings.addEventListener('click', () => closeQuickSettings());
+      document.addEventListener('pointerdown', (e) => {
+        if (!state.quickSettingsOpen) return;
+        if (el.quickSettingsAnchor && e && e.target && el.quickSettingsAnchor.contains(e.target)) {
+          return;
+        }
+        closeQuickSettings();
+      });
+
+      // ResizeObserver & live themechange listener
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(() => resizeCanvas());
+        ro.observe(el.boardFrame);
+      } else {
+        window.addEventListener('resize', resizeCanvas);
+      }
+      window.addEventListener('themechange', drawBoard);
+
+      // Theme toggle button
+      const btnThemeToggle = document.getElementById('btn-theme-toggle');
+      const themeToggleIcon = document.getElementById('theme-toggle-icon');
+      function syncThemeIcon() {
+        if (!themeToggleIcon) return;
+        const isLight = document.documentElement.classList.contains('light');
+        themeToggleIcon.textContent = isLight ? '☾' : '☀';
+      }
+      if (btnThemeToggle) {
+        btnThemeToggle.addEventListener('click', () => {
+          const isLight = document.documentElement.classList.toggle('light');
+          try {
+            localStorage.setItem('gomoku-theme', isLight ? 'light' : 'dark');
+          } catch (e) {}
+          syncThemeIcon();
+          window.dispatchEvent(new Event('themechange'));
+        });
+      }
+      syncThemeIcon();
+
+      // Initialize
+      updateUI();
+      resizeCanvas();
+    })();
+  </script>
+</body>
+</html>

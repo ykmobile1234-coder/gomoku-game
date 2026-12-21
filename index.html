@@ -965,6 +965,97 @@
         return bestMove;
       }
 
+      function findOpponentThreats(board, opp) {
+        const defender = 3 - opp;
+        const fourCells = new Set();
+        const openThreeCells = new Set();
+        const segBuf = new Int8Array(SIZE);
+
+        for (let li = 0; li < LINES.length; li++) {
+          const line = LINES[li];
+          const len = line.length;
+          let i = 0;
+
+          while (i < len) {
+            while (i < len && board[line[i]] === defender) i++;
+            const start = i;
+            let oppCount = 0;
+
+            while (i < len && board[line[i]] !== defender) {
+              const v = board[line[i]];
+              segBuf[i - start] = v;
+              if (v === opp) oppCount++;
+              i++;
+            }
+
+            const segLen = i - start;
+            if (segLen < 5 || oppCount < 3) continue;
+
+            // 1. Detect 4-in-a-row threats (open 4, closed 4, split 4)
+            let hasFourInSeg = false;
+            for (let w = 0; w <= segLen - 5; w++) {
+              let cnt = 0;
+              for (let k = 0; k < 5; k++) {
+                if (segBuf[w + k] === opp) cnt++;
+              }
+              if (cnt === 4) {
+                hasFourInSeg = true;
+                for (let k = 0; k < 5; k++) {
+                  if (segBuf[w + k] === opp) {
+                    fourCells.add(line[start + w + k]);
+                  }
+                }
+              }
+            }
+
+            // 2. Detect open-ended 3 threats (_OOO_, _OO_O_, _O_OO_)
+            if (!hasFourInSeg && segLen >= 6) {
+              for (let e = 0; e < segLen; e++) {
+                if (segBuf[e] !== EMPTY) continue;
+                segBuf[e] = opp;
+
+                const spotsAfter = new Set();
+                const threatWindows = [];
+                const wStart = Math.max(0, e - 4);
+                const wEnd = Math.min(segLen - 5, e);
+                for (let w = wStart; w <= wEnd; w++) {
+                  let cnt = 0;
+                  let emptyPos = -1;
+                  for (let k = 0; k < 5; k++) {
+                    if (segBuf[w + k] === opp) cnt++;
+                    else emptyPos = w + k;
+                  }
+                  if (cnt === 4 && emptyPos !== -1) {
+                    spotsAfter.add(emptyPos);
+                    threatWindows.push(w);
+                  }
+                }
+
+                segBuf[e] = EMPTY;
+
+                if (spotsAfter.size >= 2) {
+                  for (let ti = 0; ti < threatWindows.length; ti++) {
+                    const w = threatWindows[ti];
+                    for (let k = 0; k < 5; k++) {
+                      if (segBuf[w + k] === opp) {
+                        openThreeCells.add(line[start + w + k]);
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Four-in-a-row danger takes priority over open-3 on shared stones
+        for (const idx of fourCells) {
+          openThreeCells.delete(idx);
+        }
+
+        return { fourCells, openThreeCells };
+      }
+
       // Expose read-only engine hooks for automated testing
       window.__GOMOKU_ENGINE__ = Object.freeze({
         SIZE,
@@ -977,7 +1068,8 @@
         scoreCell,
         evaluateBoard,
         getCandidates,
-        chooseBestMove
+        chooseBestMove,
+        findOpponentThreats
       });
 
       // =========================================================================
@@ -1781,6 +1873,57 @@
           }
 
           drawStone(ctx, sx, sy, m.stoneR, mv.player, alpha, scale);
+        }
+
+        // 6b. Opponent danger highlights (open-3 in amber, 4-in-a-row in red) when defending
+        const isHumanDefending = !state.gameOver && (
+          state.mode === '2p' || (!state.isAiThinking && state.currentPlayer === state.humanPlayer)
+        );
+        if (isHumanDefending) {
+          const threats = findOpponentThreats(state.board, 3 - state.currentPlayer);
+          if (threats.openThreeCells.size > 0 || threats.fourCells.size > 0) {
+            ctx.save();
+            for (const idx of threats.openThreeCells) {
+              const r = (idx / SIZE) | 0;
+              const c = idx % SIZE;
+              const sx = m.pad + c * m.cell;
+              const sy = m.pad + r * m.cell;
+
+              ctx.beginPath();
+              ctx.arc(sx, sy, m.stoneR, 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(245, 158, 11, 0.30)';
+              ctx.fill();
+
+              ctx.beginPath();
+              ctx.arc(sx, sy, m.stoneR * 0.94, 0, Math.PI * 2);
+              ctx.strokeStyle = '#f59e0b';
+              ctx.lineWidth = 2.6;
+              ctx.stroke();
+            }
+
+            if (threats.fourCells.size > 0) {
+              const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);
+              for (const idx of threats.fourCells) {
+                const r = (idx / SIZE) | 0;
+                const c = idx % SIZE;
+                const sx = m.pad + c * m.cell;
+                const sy = m.pad + r * m.cell;
+
+                ctx.beginPath();
+                ctx.arc(sx, sy, m.stoneR, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(239, 68, 68, ${0.28 + pulse * 0.16})`;
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(sx, sy, m.stoneR * 0.96, 0, Math.PI * 2);
+                ctx.strokeStyle = '#ef4444';
+                ctx.lineWidth = 3.0;
+                ctx.stroke();
+              }
+              needsMoreFrames = true;
+            }
+            ctx.restore();
+          }
         }
 
         // 7. Move numbers / Last-move marker

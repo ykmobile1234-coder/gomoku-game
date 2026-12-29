@@ -2040,11 +2040,31 @@
         commitMove(r, c, state.currentPlayer);
       }
 
+      const activeTouches = new Map();
+      let touchGestureCancelled = false;
+      let lastMultiTouchTime = 0;
+      const TAP_MOVE_LIMIT_PX = 10;
+      const MULTI_TOUCH_COOLDOWN_MS = 300;
+
+      el.canvas.addEventListener('touchstart', (e) => {
+        if (e.touches && e.touches.length > 1) {
+          touchGestureCancelled = true;
+          lastMultiTouchTime = performance.now();
+        }
+      }, { passive: true });
+
       el.canvas.addEventListener('pointermove', (e) => {
         if (e.pointerType === 'touch') {
           if (state.hoverCell) {
             state.hoverCell = null;
             drawBoard();
+          }
+          const info = activeTouches.get(e.pointerId);
+          if (info) {
+            const dist = Math.hypot(e.clientX - info.startX, e.clientY - info.startY);
+            if (dist > TAP_MOVE_LIMIT_PX) {
+              touchGestureCancelled = true;
+            }
           }
           return;
         }
@@ -2064,6 +2084,23 @@
       });
 
       el.canvas.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch') {
+          if (state.quickSettingsOpen) {
+            closeQuickSettings();
+            touchGestureCancelled = true;
+            return;
+          }
+          if (activeTouches.size === 0) {
+            touchGestureCancelled = false;
+          }
+          activeTouches.set(e.pointerId, { startX: e.clientX, startY: e.clientY });
+          if (activeTouches.size > 1) {
+            touchGestureCancelled = true;
+            lastMultiTouchTime = performance.now();
+          }
+          return;
+        }
+
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         if (state.quickSettingsOpen) {
           closeQuickSettings();
@@ -2073,6 +2110,58 @@
         const cell = pointerToCell(e.clientX, e.clientY);
         if (cell) {
           handleHumanMoveAt(cell.r, cell.c);
+        }
+      });
+
+      el.canvas.addEventListener('pointerup', (e) => {
+        if (e.pointerType !== 'touch') return;
+        const info = activeTouches.get(e.pointerId);
+        activeTouches.delete(e.pointerId);
+
+        const now = performance.now();
+        const moved = info ? Math.hypot(e.clientX - info.startX, e.clientY - info.startY) : Infinity;
+        const isCleanSingleTap =
+          Boolean(info) &&
+          !touchGestureCancelled &&
+          activeTouches.size === 0 &&
+          moved <= TAP_MOVE_LIMIT_PX &&
+          (now - lastMultiTouchTime) > MULTI_TOUCH_COOLDOWN_MS;
+
+        if (activeTouches.size === 0) {
+          touchGestureCancelled = false;
+        }
+
+        if (isCleanSingleTap) {
+          state.kbdActive = false;
+          const cell = pointerToCell(e.clientX, e.clientY);
+          if (cell) {
+            handleHumanMoveAt(cell.r, cell.c);
+          }
+        }
+      });
+
+      function cancelTouchPointer(e) {
+        if (e.pointerType !== 'touch') return;
+        if (activeTouches.has(e.pointerId)) {
+          activeTouches.delete(e.pointerId);
+        }
+        touchGestureCancelled = true;
+        lastMultiTouchTime = performance.now();
+        if (activeTouches.size === 0) {
+          touchGestureCancelled = false;
+        }
+      }
+
+      el.canvas.addEventListener('pointercancel', cancelTouchPointer);
+      window.addEventListener('pointercancel', cancelTouchPointer);
+      window.addEventListener('pointerup', (e) => {
+        if (e.pointerType !== 'touch') return;
+        if (activeTouches.has(e.pointerId)) {
+          activeTouches.delete(e.pointerId);
+          touchGestureCancelled = true;
+          if (activeTouches.size === 0) {
+            touchGestureCancelled = false;
+          }
         }
       });
 
